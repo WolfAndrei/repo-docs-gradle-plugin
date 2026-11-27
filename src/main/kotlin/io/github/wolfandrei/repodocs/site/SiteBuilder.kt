@@ -51,6 +51,7 @@ internal class SiteSources(
     val readme: String,
     val index: String,
     val repositoryRoot: File,
+    val inlineDiagrams: Map<String, File> = emptyMap(),
     val language: String = "en",
     val anchorStyle: AnchorStyle = AnchorStyle.GITHUB,
     val navigation: NavigationOptions = NavigationOptions(),
@@ -76,7 +77,7 @@ internal class SiteBuilder(
         outputDir.deleteRecursively()
         outputDir.mkdirs()
 
-        val diagrams = SiteDiagrams(sources.staticFiles, text)
+        val diagrams = SiteDiagrams(sources.staticFiles, sources.renderedDiagrams, text)
 
         val pages = sources.pages.mapValues { (path, file) -> MarkdownPage(path, file.readText(), sources.anchorStyle, sources.contentsHeadings)
         }
@@ -128,6 +129,13 @@ internal class SiteBuilder(
             val modules = libraryModules(page.path, pages.keys)
             val html = page.renderHtml(
                 rewrite = { destination -> rewrite(page.path, destination, pages.keys, siteFiles) },
+                diagramLink = { destination ->
+                    val path = RelativeLink.resolve(page.path, destination)?.path
+                    destination.takeIf { path != null && diagrams.renderedSource(path) != null }
+                },
+                diagramBlock = { line, source ->
+                    sources.inlineDiagrams["${page.path}/$line.svg"]?.let { diagrams.block(it, source) }
+                },
                 codeLink = { code ->
                     symbols?.resolve(code, modules)?.let { SiteTemplate.rootPrefix(htmlPath) + it.path }
                 },

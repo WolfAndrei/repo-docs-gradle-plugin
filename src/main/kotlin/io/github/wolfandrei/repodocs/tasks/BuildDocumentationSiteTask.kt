@@ -63,6 +63,11 @@ internal abstract class BuildDocumentationSiteTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val renderedDiagrams: DirectoryProperty
 
+    @get:InputFiles
+    @get:IgnoreEmptyDirectories
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val inlineDiagrams: DirectoryProperty
+
     /** The joined Dokka HTML of the modules; absent without the API reference. */
     @get:Optional
     @get:InputFiles
@@ -121,6 +126,7 @@ internal abstract class BuildDocumentationSiteTask : DefaultTask() {
             pages = pages.relativeTo(root),
             staticFiles = staticFiles.relativeTo(root),
             renderedDiagrams = filesUnder(renderedDiagrams.orNull?.asFile),
+            inlineDiagrams = filesUnder(inlineDiagrams.orNull?.asFile),
             apiReference = api,
             apiModules = modules,
             readme = readmePath.get(),

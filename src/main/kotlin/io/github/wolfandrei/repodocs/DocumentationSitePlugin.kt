@@ -20,6 +20,7 @@ import io.github.wolfandrei.repodocs.check.RepositoryPathsValueSource
 import io.github.wolfandrei.repodocs.lint.Rumdl
 import io.github.wolfandrei.repodocs.markdown.MarkdownPage
 import io.github.wolfandrei.repodocs.plantuml.GraphvizValueSource
+import io.github.wolfandrei.repodocs.plantuml.LinkedDiagramsValueSource
 import io.github.wolfandrei.repodocs.site.NavigationOptions
 import io.github.wolfandrei.repodocs.tasks.BuildDocumentationSiteTask
 import io.github.wolfandrei.repodocs.tasks.CheckDocumentationTask
@@ -31,7 +32,6 @@ import io.github.wolfandrei.repodocs.tasks.WriteDiagramsTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.file.FileCollection
-import org.gradle.api.file.FileTree
 import org.gradle.kotlin.dsl.create
 import org.gradle.kotlin.dsl.named
 import org.gradle.kotlin.dsl.register
@@ -61,9 +61,18 @@ internal class DocumentationSitePlugin : Plugin<Project> {
             documentation.matching { include("**/*.md") },
             extension.additionalPages,
         )
-        val staticFiles = documentation.matching { exclude("**/*.md") }
+        val diagramFiles = documentation.matching { include("**/*.puml") }
+        val linked = providers.of(LinkedDiagramsValueSource::class.java) {
+            parameters.diagrams.from(diagramFiles)
+            parameters.pages.from(pages)
+            parameters.root.set(extension.repositoryRoot)
+        }
+        val linkedSources = linked.map { it.sources }
+        val diagrams = files(diagramFiles, linkedSources)
+        val includes = files(documentation.matching { include(PLANTUML_INCLUDES) }, linked.map { it.includes })
+        val staticFiles = files(documentation.matching { exclude("**/*.md") }, linkedSources)
 
-        val render = registerRender(extension, documentation)
+        val render = registerRender(extension, pages, diagrams, includes)
         val api = objects.directoryProperty()
         DokkaApiReference.connect(this, api)
 
@@ -74,6 +83,7 @@ internal class DocumentationSitePlugin : Plugin<Project> {
             this.pages.from(pages)
             this.staticFiles.from(staticFiles)
             renderedDiagrams.set(render.flatMap { it.outputDirectory.dir(RenderPlantUmlTask.SVG_DIR) })
+            inlineDiagrams.set(render.flatMap { it.outputDirectory.dir(RenderPlantUmlTask.INLINE_DIR) })
             apiReference.set(api)
             siteTitle.set(extension.title)
             readmePath.set(extension.readme.zip(extension.repositoryRoot) { file, root ->
@@ -184,13 +194,19 @@ internal class DocumentationSitePlugin : Plugin<Project> {
         settings.disabledRules.set(RUMDL_RULES_OF_PLUGIN)
     }
 
-    private fun Project.registerRender(extension: DocumentationSiteExtension, documentation: FileTree) =
+    private fun Project.registerRender(
+        extension: DocumentationSiteExtension,
+        pages: FileCollection,
+        diagrams: FileCollection,
+        includes: FileCollection,
+    ) =
         tasks.register<RenderPlantUmlTask>(RENDER_TASK) {
             group = GROUP
             description = "Renders the PlantUML diagrams of the documentation to SVG and preprocessed sources."
 
-            diagrams.from(documentation.matching { include("**/*.puml") })
-            includes.from(documentation.matching { include(PLANTUML_INCLUDES) })
+            this.pages.from(pages)
+            this.diagrams.from(diagrams)
+            this.includes.from(includes)
             repositoryRoot.set(extension.repositoryRoot)
             layout.set(extension.plantUml.layout)
             // Graphviz is an input only for the engines that use it, so Smetana builds share the cache everywhere.

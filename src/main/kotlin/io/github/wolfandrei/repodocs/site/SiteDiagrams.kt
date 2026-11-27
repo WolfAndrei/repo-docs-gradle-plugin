@@ -18,6 +18,8 @@ package io.github.wolfandrei.repodocs.site
 
 import io.github.wolfandrei.repodocs.markdown.RelativeLink
 import java.io.File
+import java.util.Base64
+import org.jsoup.parser.Parser
 
 /**
  * The PlantUML diagrams of the site: an image `<dir>/<name>.svg` next to `<dir>/<name>.puml` is a diagram, drawn at
@@ -27,8 +29,19 @@ import java.io.File
  */
 internal class SiteDiagrams(
     private val staticFiles: Map<String, File>,
+    private val rendered: Map<String, File>,
     private val text: UiText = UiText.of("en"),
 ) {
+    private fun imageUri(svg: File): String = "data:image/svg+xml;base64," + Base64.getEncoder().encodeToString(svg.readBytes())
+
+    fun renderedSource(path: String): File? =
+        if (path.endsWith(".puml")) rendered[path.removeSuffix(".puml") + ".svg"] else null
+
+    fun block(svg: File, source: String): String =
+        "<p><img src=\"${imageUri(svg)}\" alt=\"" + SiteTemplate.escape(text["plantUmlDiagram"]) + "\" /></p>" +
+            "<details class=\"diagram-source\"><summary>${SiteTemplate.escape(text["diagramSource"])}</summary>" +
+            "<pre><code class=\"language-plantuml\">${SiteTemplate.escape(source)}</code></pre></details>"
+
     /** Path of the `.puml` that the image [svgPath] is rendered from, or `null` for another image. */
     fun sourceOf(svgPath: String): String? {
         if (!svgPath.endsWith(".svg", ignoreCase = true)) return null
@@ -40,13 +53,20 @@ internal class SiteDiagrams(
 
     /** [html] of the page [pagePath] with the source block after each diagram. */
     fun decorate(pagePath: String, html: String): String {
-        return PARAGRAPH.replace(html) { paragraph ->
-            val extras = IMAGE.findAll(paragraph.value).mapNotNull { image ->
-                val src = image.groupValues[1]
-                val path = RelativeLink.resolve(pagePath, src)?.path ?: return@mapNotNull null
-                sourceOf(path)?.let { extras(it) }
+        fun imagePath(image: MatchResult) =
+            RelativeLink.resolve(pagePath, Parser.unescapeEntities(image.groupValues[1], true))?.path
+
+        val decorated = PARAGRAPH.replace(html) { paragraph ->
+            val details = IMAGE.findAll(paragraph.value).mapNotNull { image ->
+                val path = imagePath(image) ?: return@mapNotNull null
+                val source = if (renderedSource(path) != null) path else sourceOf(path)
+                source?.let(::extras)
             }.joinToString("")
-            paragraph.value + extras
+            paragraph.value + details
+        }
+        return IMAGE.replace(decorated) { image ->
+            val svg = imagePath(image)?.let(::renderedSource)
+            if (svg == null) image.value else "<img src=\"${imageUri(svg)}\""
         }
     }
 
@@ -94,7 +114,7 @@ internal class SiteDiagrams(
     }
 
     private companion object {
-        val PARAGRAPH = Regex("<p>(?:(?!</p>).)*?<img\\b(?:(?!</p>).)*?</p>", RegexOption.DOT_MATCHES_ALL)
+        val PARAGRAPH = Regex("<p>.*?</p>", RegexOption.DOT_MATCHES_ALL)
         val IMAGE = Regex("<img\\s+src=\"([^\"]+)\"")
         val INCLUDE = Regex("!(include|include_once|include_many|includesub)\\s+(.+)")
     }

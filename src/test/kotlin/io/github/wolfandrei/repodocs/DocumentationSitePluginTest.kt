@@ -18,6 +18,8 @@ package io.github.wolfandrei.repodocs
 
 import io.github.wolfandrei.repodocs.tasks.OpenDocumentationSiteTask
 import java.io.File
+import java.util.Base64
+import org.jsoup.Jsoup
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -38,6 +40,52 @@ internal class DocumentationSitePluginTest {
             mkdirs()
         }
         fixture = DocumentationFixture(projectDir)
+    }
+
+    @Test
+    fun markdownDiagrams() {
+        fixture.write()
+        fixture.file("examples/message.iuml").writeText("Alice -> Bob : Linked message")
+        fixture.file("examples/sequence.puml").writeText("@startuml\n!include message.iuml\n@enduml\n")
+        fixture.file("documentation/lib/how-to/diagrams.md").writeText(
+            """
+            |# Diagrams
+            |
+            |```puml
+            |@startuml
+            |!include ../diagrams/defines.iuml
+            |Alice -> Bob : Fenced message
+            |@enduml
+            |```
+            |
+            |[Linked sequence](../../../examples/sequence.puml)
+            """.trimMargin()
+        )
+        fixture.run("docsBuild")
+        val page = Jsoup.parse(fixture.site("documentation/lib/how-to/diagrams.html"))
+        val diagrams = page.select(".content img").filter { it.attr("src").startsWith("data:image/svg+xml;base64,") }
+        assertEquals(2, diagrams.size)
+        val svgs = diagrams.map { image ->
+            String(Base64.getDecoder().decode(image.attr("src").substringAfter(',')), Charsets.UTF_8)
+        }
+        assertTrue("Fenced message" in svgs.first())
+        assertTrue("Linked message" in svgs.last())
+        assertEquals("Linked sequence", diagrams.last().attr("alt"))
+    }
+
+    @Test
+    fun `a fence in the README renders without any diagram files`() {
+        fixture.file("settings.gradle.kts").writeText("rootProject.name = \"fence\"")
+        fixture.file("build.gradle.kts").writeText("plugins { id(\"io.github.wolfandrei.repo-docs\") }")
+        val readme = fixture.file("README.md")
+        val tasks = arrayOf("docsBuild", "--configuration-cache")
+        for (message in listOf("First", "Updated")) {
+            readme.writeText("# Sequence\n\n```puml\n@startuml\nAlice -> Bob : $message\n@enduml\n```\n")
+            val result = fixture.run(*tasks)
+            assertEquals(TaskOutcome.SUCCESS, result.task(":docsRenderDiagrams")?.outcome)
+            val src = Jsoup.parse(fixture.site("index.html")).selectFirst("main img")!!.attr("src")
+            assertTrue(message in String(Base64.getDecoder().decode(src.substringAfter(',')), Charsets.UTF_8))
+        }
     }
 
     @Test

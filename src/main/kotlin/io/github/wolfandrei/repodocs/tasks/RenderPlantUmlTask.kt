@@ -18,11 +18,14 @@ package io.github.wolfandrei.repodocs.tasks
 
 import io.github.wolfandrei.repodocs.Bundled
 import io.github.wolfandrei.repodocs.DiagramLayout
+import io.github.wolfandrei.repodocs.markdown.MarkdownPage
 import io.github.wolfandrei.repodocs.plantuml.GraphvizValueSource
 import io.github.wolfandrei.repodocs.plantuml.IncludeCheck
 import io.github.wolfandrei.repodocs.plantuml.PlantUmlError
 import io.github.wolfandrei.repodocs.plantuml.PlantUmlReport
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.OutputStream
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
@@ -39,7 +42,6 @@ import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
-import org.gradle.api.tasks.SkipWhenEmpty
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 
@@ -60,10 +62,19 @@ internal abstract class RenderPlantUmlTask @Inject constructor(
 ) : DefaultTask() {
     /** Diagrams to render, `.puml`. */
     @get:InputFiles
-    @get:SkipWhenEmpty
     @get:IgnoreEmptyDirectories
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val diagrams: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val pages: ConfigurableFileCollection
+
+    /** Only the fences and their location affect rendering when a Markdown page changes. */
+    @get:Input
+    val diagramBlocks: Map<String, Map<Int, String>>
+        get() = pages.relativeTo(repositoryRoot.get().asFile).mapValues { (path, page) ->
+            MarkdownPage(path, page.readText()).diagramBlocks
+        }.filterValues { it.isNotEmpty() }
 
     /** Files the diagrams include, such as `.iuml`. */
     @get:InputFiles
@@ -103,7 +114,8 @@ internal abstract class RenderPlantUmlTask @Inject constructor(
     @TaskAction
     fun render() {
         val root = repositoryRoot.get().asFile
-        val outside = IncludeCheck(root).problems(diagrams.files.sortedBy { it.path })
+        val blocks = diagramBlocks
+        val outside = IncludeCheck(root).problems(diagrams.files.sortedBy { it.path }, blocks)
         if (outside.isNotEmpty()) {
             throw GradleException(
                 "PlantUML is not run: a diagram may read only the repository and the PlantUML standard library\n" +
@@ -113,6 +125,11 @@ internal abstract class RenderPlantUmlTask @Inject constructor(
         val output = outputDirectory.get().asFile.apply {
             deleteRecursively()
             mkdirs()
+        }
+        output.resolve(SVG_DIR).mkdirs()
+        if (diagrams.isEmpty && blocks.isEmpty()) {
+            PlantUmlReport(emptyList()).write(reportFile.get().asFile)
+            return
         }
         val dot = GraphvizValueSource.path(graphviz.get())
         val engine = when (layout.get()) {
@@ -129,6 +146,15 @@ internal abstract class RenderPlantUmlTask @Inject constructor(
             .groupBy { it.substringBeforeLast('/', "") }
             .flatMap { (directory, paths) ->
                 renderDirectory(directory, paths, output.resolve("$SVG_DIR/$directory").path, engine, dot)
+            } + blocks.flatMap { (page, fences) ->
+                fences.mapNotNull { (line, source) ->
+                    val svg = output.resolve("$INLINE_DIR/$page/$line.svg").apply { parentFile.mkdirs() }
+                    val log = ByteArrayOutputStream()
+                    val status = svg.outputStream().use { image ->
+                        runPlantUml(engine, dot, root.resolve(page).parentFile, listOf("-pipe"), source, image, log)
+                    }
+                    if (status == 0) null else PlantUmlError(page, line, "PlantUML cannot render the fence: $log")
+                }
             }
 
         errors.forEach { logger.warn("PlantUML: ${it.source}:${it.line ?: "?"}: ${it.message}") }
@@ -143,27 +169,7 @@ internal abstract class RenderPlantUmlTask @Inject constructor(
         dot: String?,
     ): List<PlantUmlError> {
         val log = ByteArrayOutputStream()
-        val result = execOperations.javaexec {
-            classpath(plantUmlClasspath())
-            mainClass.set(MAIN_CLASS)
-            workingDir = repositoryRoot.get().asFile
-            jvmArgs("-Djava.awt.headless=true", "-Dfile.encoding=UTF-8")
-            if (engine == DiagramLayout.DOT && dot != null) environment("GRAPHVIZ_DOT", dot)
-            args(
-                buildList {
-                    add("-tsvg")
-                    add("-charset")
-                    add("UTF-8")
-                    if (engine == DiagramLayout.SMETANA) add("-Playout=smetana")
-                    add("-o")
-                    add(output)
-                    addAll(paths)
-                }
-            )
-            standardOutput = log
-            errorOutput = log
-            isIgnoreExitValue = true
-        }
+        val status = runPlantUml(engine, dot, repositoryRoot.get().asFile, listOf("-o", output) + paths, null, log, log)
 
         val text = log.toString(Charsets.UTF_8)
         val errors = ERROR.findAll(text).map { match ->
@@ -171,14 +177,14 @@ internal abstract class RenderPlantUmlTask @Inject constructor(
             PlantUmlError(source.trim(), line.toInt(), "PlantUML cannot render the diagram, see the SVG for the error")
         }.toList()
 
-        if (result.exitValue != 0 && errors.isEmpty()) {
+        if (status != 0 && errors.isEmpty()) {
             return listOf(
                 PlantUmlError(
                     directory.ifEmpty {
                         "."
                     },
                     null,
-                    "PlantUML exited with ${result.exitValue}: $text"
+                    "PlantUML exited with ${status}: $text"
                 )
             )
         }
@@ -186,7 +192,31 @@ internal abstract class RenderPlantUmlTask @Inject constructor(
         return errors
     }
 
+    private fun runPlantUml(
+        engine: DiagramLayout,
+        dot: String?,
+        directory: File,
+        arguments: List<String>,
+        source: String?,
+        output: OutputStream,
+        log: ByteArrayOutputStream,
+    ): Int = execOperations.javaexec {
+        classpath(plantUmlClasspath())
+        mainClass.set(MAIN_CLASS)
+        workingDir = directory
+        jvmArgs("-Djava.awt.headless=true", "-Dfile.encoding=UTF-8")
+        if (engine == DiagramLayout.DOT && dot != null) environment("GRAPHVIZ_DOT", dot)
+        args("-tsvg", "-charset", "UTF-8")
+        if (engine == DiagramLayout.SMETANA) args("-Playout=smetana")
+        args(arguments)
+        if (source != null) standardInput = source.byteInputStream()
+        standardOutput = output
+        errorOutput = log
+        isIgnoreExitValue = true
+    }.exitValue
+
     internal companion object {
+        const val INLINE_DIR = "inline"
         const val MAIN_CLASS = "net.sourceforge.plantuml.Run"
         const val SVG_DIR = "svg"
         private val ERROR = Regex("Error line (\\d+) in file: (.+)")

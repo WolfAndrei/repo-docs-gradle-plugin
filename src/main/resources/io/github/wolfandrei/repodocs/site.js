@@ -515,7 +515,7 @@
 
     document.querySelectorAll(".content-article img, .content-landing img").forEach(function (img) {
         var src = img.getAttribute("src") || "";
-        if (/\.svg($|[?#])/i.test(src) && !img.closest("a")) {
+        if ((/\.svg($|[?#])/i.test(src) || src.startsWith("data:image/svg+xml;base64,")) && !img.closest("a")) {
             new DiagramViewer(img);
         }
     });

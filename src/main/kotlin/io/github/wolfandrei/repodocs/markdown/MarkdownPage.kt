@@ -75,6 +75,9 @@ internal class MarkdownPage(
     private val document: Node = PARSER.parse(source)
     private val headingOf = IdentityHashMap<Heading, PageHeading>()
 
+    private val fences = mutableListOf<FencedCodeBlock>()
+    val diagramBlocks: Map<Int, String> get() = fences.associate { it.line to it.literal }
+
     val headings: List<PageHeading>
     val links: List<PageLink>
 
@@ -93,6 +96,12 @@ internal class MarkdownPage(
         val links = mutableListOf<PageLink>()
 
         document.accept(object : AbstractVisitor() {
+            override fun visit(fencedCodeBlock: FencedCodeBlock) {
+                if (fencedCodeBlock.info.trim().substringBefore(' ').equals("puml", ignoreCase = true)) {
+                    fences += fencedCodeBlock
+                }
+            }
+
             override fun visit(heading: Heading) {
                 val text = plainText(heading)
                 val pageHeading = PageHeading(heading.level, text, anchors.next(text), heading.line)
@@ -243,7 +252,17 @@ internal class MarkdownPage(
      * replaced by [rewrite]. An inline code outside links and headings becomes a link to [codeLink] of its text, if
      * that gives one. Changes the parsed document, so it is called once.
      */
-    fun renderHtml(rewrite: (String) -> String, codeLink: (String) -> String? = { null }): String {
+    fun renderHtml(
+        rewrite: (String) -> String,
+        codeLink: (String) -> String? = { null },
+        diagramLink: (String) -> String? = { null },
+        diagramBlock: (Int, String) -> String? = { _, _ -> null },
+    ): String {
+        fences.forEach { block ->
+            val html = diagramBlock(block.line, block.literal) ?: return@forEach
+            block.insertBefore(HtmlBlock().apply { literal = html })
+            block.unlink()
+        }
         val codes = mutableListOf<Code>()
         document.accept(object : AbstractVisitor() {
             override fun visit(code: Code) {
@@ -259,12 +278,20 @@ internal class MarkdownPage(
 
         document.accept(object : AbstractVisitor() {
             override fun visit(link: Link) {
+                val svg = diagramLink(link.destination)
+                if (svg != null) {
+                    val image = Image(svg, link.title)
+                    image.appendChild(Text(plainText(link)))
+                    link.insertBefore(image)
+                    link.unlink()
+                    return
+                }
                 link.destination = rewrite(link.destination)
                 visitChildren(link)
             }
 
             override fun visit(image: Image) {
-                image.destination = rewrite(image.destination)
+                image.destination = diagramLink(image.destination) ?: rewrite(image.destination)
                 visitChildren(image)
             }
 

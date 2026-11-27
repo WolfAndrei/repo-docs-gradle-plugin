@@ -103,7 +103,9 @@ repeated ids with `-1`, `-2`. `AnchorStyle.GITLAB` also turns a run of `-` into 
 ## Diagrams
 
 The `.puml` is the source; the site draws it and never shows the committed SVG. A page shows the source under each
-diagram, with its includes.
+diagram, with its includes. Use a relative link such as `[Sequence](diagrams/sequence.puml)` or a fenced code
+block marked `puml` to embed an SVG with zoom controls. Local includes in a fence resolve relative to its Markdown
+page. A fence needs no companion file.
 
 - The layout engine is Smetana, built into PlantUML, so a diagram is the same on every machine. Smetana ignores
   `skinparam linetype ortho`: a repository whose class diagrams need right-angled lines sets

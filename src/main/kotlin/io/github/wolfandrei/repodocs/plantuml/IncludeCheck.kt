@@ -32,15 +32,18 @@ internal class IncludeCheck(private val repositoryRoot: File) {
     private val root = repositoryRoot.canonicalFile
 
     /** Problems of [diagrams] and of the files they include, as `<path>:<line>: <message>`. */
-    fun problems(diagrams: List<File>): List<String> {
+    fun problems(
+        diagrams: List<File>,
+        blocks: Map<String, Map<Int, String>> = emptyMap(),
+        onInclude: (File) -> Unit = {},
+    ): List<String> {
         val problems = linkedSetOf<String>()
         val visited = mutableSetOf<File>()
 
-        fun visit(file: File) {
-            if (!visited.add(file.canonicalFile) || !file.isFile) return
-            file.readLines().forEachIndexed { index, line ->
+        fun check(file: File, lines: List<String>, firstLine: Int) {
+            lines.forEachIndexed { index, line ->
                 val target = target(line.trim()) ?: return@forEachIndexed
-                val where = "${file.canonicalFile.relativeTo(root).invariantSeparatorsPath}:${index + 1}"
+                val where = "${file.canonicalFile.relativeTo(root).invariantSeparatorsPath}:${firstLine + index}"
                 when {
                     target.startsWith("<") -> Unit
                     "://" in target -> problems += "$where: `$target` is an address; a diagram reads only the repository"
@@ -50,14 +53,18 @@ internal class IncludeCheck(private val repositoryRoot: File) {
                         val included = resolve(file.parentFile, target)
                         if (!included.startsWith(root)) {
                             problems += "$where: `$target` is outside the repository"
-                        } else {
-                            visit(included)
+                        } else if (included.isFile && visited.add(included)) {
+                            onInclude(included)
+                            check(included, included.readLines(), 1)
                         }
                     }
                 }
             }
         }
-        diagrams.forEach(::visit)
+        diagrams.filter { it.isFile && visited.add(it.canonicalFile) }.forEach { check(it, it.readLines(), 1) }
+        blocks.forEach { (page, fences) ->
+            fences.forEach { (line, source) -> check(root.resolve(page), source.lines(), line + 1) }
+        }
         return problems.toList()
     }
 
