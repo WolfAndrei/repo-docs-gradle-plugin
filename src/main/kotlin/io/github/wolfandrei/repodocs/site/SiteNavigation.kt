@@ -53,6 +53,7 @@ internal data class NavigationItem(
     val path: String?,
     val children: List<NavigationItem>,
     val kind: SymbolKind? = null,
+    val fragment: String? = null,
 ) {
     fun contains(target: String): Boolean = path == target || children.any { it.contains(target) }
 
@@ -243,6 +244,13 @@ internal class SiteNavigation(
     private fun entry(page: MarkdownPage, entry: OutlineEntry.Entry, visited: MutableSet<String>): NavigationItem? {
         val link = RelativeLink.resolve(page.path, entry.destination) ?: return null
         val target = pages[link.path]
+        if (target != null && !link.fragment.isNullOrEmpty()) {
+            val nested = entry.children.mapNotNull { entry(page, it, visited) }
+            return NavigationItem(
+                entry.title, htmlPath(target.path), nested,
+                fragment = target.siteFragment(entry.destination.substringAfter('#')),
+            )
+        }
         if (target != null && target.path in listed && target.path !in visited) {
             // Listed already: only its nested entries remain.
             return null

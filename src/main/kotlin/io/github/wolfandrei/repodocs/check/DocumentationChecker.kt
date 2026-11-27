@@ -102,8 +102,8 @@ internal class DocumentationChecker(private val sources: DocumentationSources) {
 
         val fragment = link.fragment?.takeIf { it.isNotEmpty() } ?: return null
         val targetPage = pages[target] ?: return null
+        if (targetPage.headingId(fragment) != null) return null
         val ids = targetPage.headings.map { it.id }
-        if (fragment in ids || fragment.removePrefix(USER_CONTENT) in ids) return null
 
         val similar = ids.firstOrNull { it.equals(fragment, ignoreCase = true) }
             ?: ids.firstOrNull { it.replace("-", "") == fragment.replace("-", "") }
@@ -144,6 +144,5 @@ internal class DocumentationChecker(private val sources: DocumentationSources) {
     private companion object {
         const val INDEX = "index.md"
         const val README = "README.md"
-        const val USER_CONTENT = "user-content-"
     }
 }

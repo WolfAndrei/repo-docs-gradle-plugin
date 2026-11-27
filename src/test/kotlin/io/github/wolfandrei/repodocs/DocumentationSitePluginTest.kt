@@ -74,6 +74,33 @@ internal class DocumentationSitePluginTest {
             |</dialog>
             """.trimMargin()
         )
+        val section = "Текст раздела.\n\n".repeat(25)
+        fixture.file("documentation/contents.md").writeText(
+            """
+            |# Содержание
+            |
+            |- [Простой переход](#порядок)
+            |- [Ссылка GitHub](#user-content-порядок)
+            |- [Раздел с номером](#порядок-1-1)
+            |- [Повтор](#порядок-2)
+            |
+            |${section.trim()}
+            |## Порядок
+            |
+            |${section.trim()}
+            |## Порядок-1
+            |
+            |${section.trim()}
+            |## Порядок
+            |
+            |${section.trim()}
+            |## Порядок-1
+            |
+            |${section.trim()}
+            """.trimMargin()
+        )
+        val index = fixture.file("documentation/index.md")
+        index.writeText(index.readText().replace("## Библиотеки", "- [К разделу](contents.md#user-content-порядок-2)\n\n## Библиотеки"))
         fixture.run("docsBuild")
         val page = Jsoup.parse(fixture.site("documentation/lib/how-to/diagrams.html"))
         val diagrams = page.select(".content img").filter { it.attr("src").startsWith("data:image/svg+xml;base64,") }

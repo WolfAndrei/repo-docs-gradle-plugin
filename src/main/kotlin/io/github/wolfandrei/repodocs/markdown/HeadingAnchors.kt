@@ -37,11 +37,15 @@ internal class HeadingAnchors(private val style: AnchorStyle = AnchorStyle.GITHU
 
     /** Id of the next heading of the page with the text [text]. */
     fun next(text: String): String {
-        val id = slug(text, style)
-        val count = counters.getOrDefault(id, 0)
-        counters[id] = count + 1
-
-        return if (count == 0) id else "$id-$count"
+        val base = slug(text, style)
+        var id = base
+        while (id in counters) {
+            val suffix = counters.getValue(base) + 1
+            counters[base] = suffix
+            id = "$base-$suffix"
+        }
+        counters[id] = 0
+        return id
     }
 
     companion object {

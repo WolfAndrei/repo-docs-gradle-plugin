@@ -136,6 +136,20 @@ internal class MarkdownPage(
         title = headingTitle ?: path.substringAfterLast('/').removeSuffix(".md")
     }
 
+    /** The actual heading id for a fragment, including a Git hosting link with the user-content prefix. */
+    fun headingId(fragment: String): String? {
+        if (headings.any { it.id == fragment }) return fragment
+        val unprefixed = fragment.removePrefix("user-content-")
+        return unprefixed.takeIf { it != fragment && headings.any { heading -> heading.id == unprefixed } }
+    }
+
+    /** Keeps the authored URL encoding unless the hosting prefix needs to be removed for the site. */
+    fun siteFragment(raw: String): String {
+        val decoded = RelativeLink.decode(raw)
+        if (!decoded.startsWith("user-content-")) return raw
+        return headingId(decoded)?.takeIf { it != decoded } ?: raw
+    }
+
     /** Text of the page split by its headings. */
     fun sections(): List<PageSection> {
         val sections = mutableListOf<PageSection>()

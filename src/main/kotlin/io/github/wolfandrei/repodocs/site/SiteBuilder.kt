@@ -99,7 +99,7 @@ internal class SiteBuilder(
 
         sources.staticFiles
             .filterKeys { !diagrams.isDiagramImage(it) }
-            .forEach { (path, file) -> copyStatic(path, file, pages.keys) }
+            .forEach { (path, file) -> copyStatic(path, file, pages) }
         sources.renderedDiagrams.forEach { (path, file) -> file.copyTo(outputDir.resolve(path), overwrite = true) }
         apiPages.forEach { page ->
             outputDir.resolve(page.path).apply { parentFile.mkdirs() }
@@ -128,7 +128,7 @@ internal class SiteBuilder(
             val htmlPath = SiteNavigation.htmlPath(page.path)
             val modules = libraryModules(page.path, pages.keys)
             val html = page.renderHtml(
-                rewrite = { destination -> rewrite(page.path, destination, pages.keys, siteFiles) },
+                rewrite = { destination -> rewrite(page.path, destination, pages, siteFiles) },
                 diagramLink = { destination ->
                     val path = RelativeLink.resolve(page.path, destination)?.path
                     destination.takeIf { path != null && diagrams.renderedSource(path) != null }
@@ -202,20 +202,29 @@ internal class SiteBuilder(
      * gets a relative path to the file in the repository, so that it opens from the file system; the rest stays as
      * written.
      */
-    private fun rewrite(pagePath: String, destination: String, pages: Set<String>, siteFiles: Set<String>): String {
+    private fun rewrite(pagePath: String, destination: String, pages: Map<String, MarkdownPage>, siteFiles: Set<String>): String {
         val link = RelativeLink.resolve(pagePath, destination) ?: return destination
         val pathPart = destination.substringBefore('#').substringBefore('?')
+        val target = pages[link.path]
+        if (target != null) return pageUrl(target, destination, pathPart)
         if (pathPart.isEmpty()) return destination
 
         val sourceType = link.path.takeIf { it.endsWith(".kt") }?.let { kotlinFile ->
-            symbols?.resolveType(kotlinFile.substringAfterLast('/').removeSuffix(".kt"), libraryModules(pagePath, pages))
+            symbols?.resolveType(kotlinFile.substringAfterLast('/').removeSuffix(".kt"), libraryModules(pagePath, pages.keys))
         }
         return when {
-            link.path in pages -> pathPart.removeSuffix(".md") + ".html" + destination.substring(pathPart.length)
             sourceType != null -> SiteTemplate.rootPrefix(pagePath) + sourceType.path
-            link.path in siteFiles || isSiteDirectory(link.path, siteFiles, pages) -> destination
+            link.path in siteFiles || isSiteDirectory(link.path, siteFiles, pages.keys) -> destination
             else -> repositoryLink(pagePath, link)
         }
+    }
+
+    private fun pageUrl(target: MarkdownPage, destination: String, pathPart: String): String {
+        val url = if (pathPart.isEmpty()) destination else {
+            pathPart.removeSuffix(".md") + ".html" + destination.substring(pathPart.length)
+        }
+        if ('#' !in url) return url
+        return url.substringBefore('#') + "#" + target.siteFragment(url.substringAfter('#'))
     }
 
     /** The relative path from the page [pagePath] of the site to the file of [link] in the repository. */
@@ -237,7 +246,7 @@ internal class SiteBuilder(
      * An interactive page is copied for its frame with its links to the Markdown pages rewritten, see
      * [InteractivePages]; other files are copied as they are.
      */
-    private fun copyStatic(path: String, file: File, pages: Set<String>) {
+    private fun copyStatic(path: String, file: File, pages: Map<String, MarkdownPage>) {
         val target = outputDir.resolve(path).apply { parentFile.mkdirs() }
         if (!path.endsWith(".html", ignoreCase = true)) {
             file.copyTo(target, overwrite = true)
@@ -247,8 +256,9 @@ internal class SiteBuilder(
         val html = MarkdownPage.rewriteHtml(file.readText()) { destination ->
             val link = RelativeLink.resolve(path, destination)
             val pathPart = destination.substringBefore('#').substringBefore('?')
-            if (link != null && pathPart.isNotEmpty() && link.path in pages) {
-                pathPart.removeSuffix(".md") + ".html" + destination.substring(pathPart.length)
+            val targetPage = link?.let { pages[it.path] }
+            if (targetPage != null && pathPart.isNotEmpty()) {
+                pageUrl(targetPage, destination, pathPart)
             } else {
                 destination
             }

@@ -98,7 +98,8 @@ internal class SiteTemplate(
         val label = "$badge<span class=\"nav-label\">${escape(item.title)}</span>"
         val link = item.path?.let { path ->
             val currentClass = if (path == current) " class=\"current\" aria-current=\"page\"" else ""
-            "<a href=\"${escape(root + path)}\"$currentClass>$label</a>"
+            val href = root + path + item.fragment?.let { "#$it" }.orEmpty()
+            "<a href=\"${escape(href)}\"$currentClass>$label</a>"
         } ?: "<span class=\"nav-group\">$label</span>"
 
         if (item.children.isEmpty()) {

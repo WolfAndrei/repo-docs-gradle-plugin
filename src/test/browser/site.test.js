@@ -110,3 +110,33 @@ test("fit to width fills the viewport and reset restores the original view", asy
         await page.close();
     }
 });
+
+test("Markdown contents links scroll the requested heading into view", async () => {
+    const page = await browser.newPage();
+    const contents = new URL("documentation/contents.html", site);
+    try {
+        const cases = [
+            [contents, "main", "Простой переход", 0],
+            [contents, "main", "Ссылка GitHub", 0],
+            [contents, "main", "Раздел с номером", 3],
+            [contents, "main", "Повтор", 2],
+            [new URL("documentation/index.html", site), "main", "К разделу", 2],
+            [new URL("documentation/index.html", site), ".sidebar", "К разделу", 2]
+        ];
+        for (const [url, container, label, index] of cases) {
+            await page.goto(url.href);
+            const link = page.locator(container).getByRole("link", {name: label, exact: true});
+            assert.ok(await link.isVisible(), label);
+            await link.click();
+            const target = page.locator("main h2").nth(index);
+            const visible = await target.evaluate(heading => {
+                const bounds = heading.getBoundingClientRect();
+                const header = document.querySelector(".site-header").getBoundingClientRect();
+                return heading.matches(":target") && bounds.top >= header.bottom && bounds.bottom <= innerHeight;
+            });
+            assert.ok(visible, label);
+        }
+    } finally {
+        await page.close();
+    }
+});

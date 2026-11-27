@@ -63,7 +63,7 @@ built.
   as `## Contents`, opens none.
 - A list item with a link to a file is an entry, wherever the link stands in the item, so `[Usage](usage.md) - ...`
   and `Then apply the plugin - see [here](usage.md)` both work. An entry shows the heading of its page, the link text
-  only for a page without headings.
+  for a page without headings. A link to a section keeps its link text and fragment.
 - A **hub** is a page that is itself a table of contents. An entry that leads to a hub shows the entries of the hub
   under it instead of a single link. A hub is a page named `index.md`, `README.md`, `*-index.md` or `*_index.md`, or
   any page that links to at least 2 pages not listed yet and has at most 60 words besides its links. A page met a
@@ -99,6 +99,9 @@ Code inside a link or a heading and code blocks stay as they are.
 Both rules lowercase the heading text, keep letters, digits, `_`, `-` and spaces, turn each space into `-` and number
 repeated ids with `-1`, `-2`. `AnchorStyle.GITLAB` also turns a run of `-` into one and gives an id of digits only the
 `anchor-` prefix, as GitLab does: `A - B` is `a-b` on GitLab and `a---b` on GitHub.
+
+A link copied from Git hosting with a `user-content-` prefix resolves to the heading on the generated page. When
+numbering repeated headings, the generator skips ids already taken by a heading such as `Example-1`.
 
 ## Diagrams
 
