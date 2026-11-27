@@ -50,23 +50,34 @@ internal object InteractivePages {
      */
     private const val FRAME_STYLE = "<style>html { color-scheme: light dark; }</style>\n"
 
-    /**
-     * Script of the copy: sends the height of the page to the site page, as `{repoDocsFrameHeight: <px>}`, on load and
-     * on every change of the size.
-     */
-    private const val RESIZE_SCRIPT = "<script>(function () {\n" +
-        "    if (window.parent === window) return;\n" +
-        "    var last = 0;\n" +
-        "    function post() {\n" +
-        "        var height = Math.ceil(document.documentElement.getBoundingClientRect().height);\n" +
-        "        if (Math.abs(height - last) < 2) return;\n" +
-        "        last = height;\n" +
-        "        window.parent.postMessage({repoDocsFrameHeight: height}, \"*\");\n" +
-        "    }\n" +
-        "    window.addEventListener(\"load\", post);\n" +
-        "    if (window.ResizeObserver) new ResizeObserver(post).observe(document.documentElement);\n" +
-        "    post();\n" +
-        "})();</script>\n"
+    /** The embedded document reports its size and the position of its active fragment to the scrolling site page. */
+    private val FRAME_SCRIPT = """
+        <script>(function () {
+            if (window.parent === window) return;
+            var last = 0;
+            function postHeight() {
+                var height = Math.ceil(document.documentElement.getBoundingClientRect().height);
+                if (Math.abs(height - last) < 2) return;
+                last = height;
+                window.parent.postMessage({repoDocsFrameHeight: height}, "*");
+            }
+            function postTarget() {
+                var target = document.querySelector(":target");
+                if (target) window.parent.postMessage({repoDocsTargetTop: target.getBoundingClientRect().top}, "*");
+            }
+            window.addEventListener("hashchange", postTarget);
+            document.addEventListener("click", function (event) {
+                // Following the current fragment again does not fire hashchange.
+                var link = event.target.closest("a[href^='#']");
+                if (link && link.hash && link.hash === location.hash && !event.defaultPrevented &&
+                    !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+                    (!link.target || link.target === "_self")) requestAnimationFrame(postTarget);
+            });
+            window.addEventListener("load", function () { postHeight(); postTarget(); });
+            if (window.ResizeObserver) new ResizeObserver(postHeight).observe(document.documentElement);
+            postHeight();
+        })();</script>
+    """.trimIndent() + "\n"
 
     /** Path of the copy that the frame shows. */
     fun framePath(path: String): String = path.removeSuffix(".html").removeSuffix(".HTML") + FRAME_SUFFIX
@@ -99,7 +110,7 @@ internal object InteractivePages {
         val head = HEAD_END.find(linked)
         val styled = if (head == null) FRAME_STYLE + linked else linked.replaceRange(head.range, FRAME_STYLE + head.value)
         val end = BODY_END.findAll(styled).lastOrNull()
-        return if (end == null) styled + RESIZE_SCRIPT else styled.replaceRange(end.range, RESIZE_SCRIPT + end.value)
+        return if (end == null) styled + FRAME_SCRIPT else styled.replaceRange(end.range, FRAME_SCRIPT + end.value)
     }
 
     /** Body of the site page that shows [page] in a frame; [back] is a link to the library page, if there is one. */

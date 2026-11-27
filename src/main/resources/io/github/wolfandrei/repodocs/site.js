@@ -602,16 +602,19 @@
         document.head.appendChild(script);
     }, 1000);
 
-    // Interactive pages: the page in the frame reports its height, the frame takes it.
+    // The iframe owns the fragment, while the site page owns the scrollbar (also for file:// pages).
     var MAX_FRAME_HEIGHT = 20000;
     window.addEventListener("message", function (event) {
-        var height = event.data && event.data.repoDocsFrameHeight;
-        if (typeof height !== "number") {
-            return;
-        }
+        var data = event.data;
+        if (!data || (!Number.isFinite(data.repoDocsFrameHeight) && !Number.isFinite(data.repoDocsTargetTop))) return;
         document.querySelectorAll("iframe.interactive-frame").forEach(function (frame) {
-            if (frame.contentWindow === event.source) {
-                frame.style.height = Math.min(Math.max(height, 200), MAX_FRAME_HEIGHT) + "px";
+            if (frame.contentWindow !== event.source) return;
+            if (Number.isFinite(data.repoDocsFrameHeight)) {
+                frame.style.height = Math.min(Math.max(data.repoDocsFrameHeight, 200), MAX_FRAME_HEIGHT) + "px";
+            }
+            if (Number.isFinite(data.repoDocsTargetTop)) {
+                var padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+                window.scrollBy(0, frame.getBoundingClientRect().top + frame.clientTop + data.repoDocsTargetTop - padding);
             }
         });
     });

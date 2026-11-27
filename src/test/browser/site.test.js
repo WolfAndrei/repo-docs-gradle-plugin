@@ -140,3 +140,20 @@ test("Markdown contents links scroll the requested heading into view", async () 
         await page.close();
     }
 });
+
+test("interactive contents links bring frame headings into the site viewport", async () => {
+    const page = await browser.newPage();
+    try {
+        await page.goto(new URL("documentation/guide.html", site).href);
+        const frame = page.frameLocator(".interactive-frame");
+        for (const id of ["second", "second", "first"]) {
+            await frame.locator('a[href="#' + id + '"]').click();
+            await page.waitForFunction(() => scrollY > 900, null, {timeout: 3000});
+            const target = await frame.locator("#" + id).boundingBox();
+            const header = await page.locator(".site-header").boundingBox();
+            assert.ok(target.y >= header.y + header.height - 1 && target.y + target.height <= page.viewportSize().height, id);
+        }
+    } finally {
+        await page.close();
+    }
+});

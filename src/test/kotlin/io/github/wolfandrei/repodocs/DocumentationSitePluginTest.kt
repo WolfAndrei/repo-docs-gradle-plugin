@@ -74,6 +74,15 @@ internal class DocumentationSitePluginTest {
             |</dialog>
             """.trimMargin()
         )
+        fixture.file("documentation/guide.html").writeText(
+            """
+            |<!doctype html><html><head><title>Guide</title></head><body>
+            |<nav><a href="#first">First section</a> <a href="#second">Second section</a></nav>
+            |<div style="height: 1200px"></div><h2 id="first">First section</h2>
+            |<div style="height: 1200px"></div><h2 id="second">Second section</h2>
+            |<div style="height: 1200px"></div></body></html>
+            """.trimMargin()
+        )
         val section = "Текст раздела.\n\n".repeat(25)
         fixture.file("documentation/contents.md").writeText(
             """
