@@ -260,7 +260,7 @@
             replaced.parentNode.removeChild(replaced);
         }
 
-        var state = {scale: 1, x: 0, y: 0, fit: 1, width: 0, height: 0, fitted: true};
+        var state = {scale: 1, x: 0, y: 0, viewportWidth: 0, width: 0, height: 0, fitted: true};
         var full = false;
 
         function apply() {
@@ -297,10 +297,11 @@
         // Fits the whole diagram: inline at most at its own size and the viewport takes its height; in the full screen
         // view the diagram fills the screen.
         function fit() {
-            if (!measure()) {
+            var available = viewport.clientWidth - 2 * PADDING;
+            if (available <= 0 || (full && viewport.clientHeight <= 2 * PADDING) || !measure()) {
                 return;
             }
-            var available = viewport.clientWidth - 2 * PADDING;
+            state.viewportWidth = viewport.clientWidth;
             var scale;
             if (full) {
                 scale = Math.min(available / state.width, (viewport.clientHeight - 2 * PADDING) / state.height);
@@ -309,7 +310,6 @@
                 scale = Math.min(1, available / state.width, maxHeight / state.height);
                 viewport.style.height = Math.ceil(state.height * scale + 2 * PADDING) + "px";
             }
-            state.fit = scale;
             state.scale = scale;
             state.x = (viewport.clientWidth - state.width * scale) / 2;
             state.y = (viewport.clientHeight - state.height * scale) / 2;
@@ -495,6 +495,13 @@
                 event.preventDefault();
             }
         });
+
+        // A dialog or another initially hidden container acquires its width without a window resize.
+        new ResizeObserver(function () {
+            if (state.fitted && viewport.clientWidth !== state.viewportWidth) {
+                fit();
+            }
+        }).observe(viewport);
 
         window.addEventListener("resize", function () {
             if (state.fitted) {

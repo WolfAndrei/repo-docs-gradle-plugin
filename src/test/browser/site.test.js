@@ -41,3 +41,48 @@ test("the fence and the link each open in the diagram viewer", async () => {
         await page.close();
     }
 });
+
+function diagramGeometry(diagram) {
+    return diagram.evaluate(figure => {
+        const viewport = figure.querySelector(".diagram-viewport").getBoundingClientRect();
+        const image = figure.querySelector(".diagram-stage img").getBoundingClientRect();
+        return {
+            x: image.left - viewport.left, y: image.top - viewport.top,
+            width: image.width, height: image.height,
+            label: figure.querySelector(".diagram-scale").textContent
+        };
+    });
+}
+
+test("reset restores the initial size and position after zoom and drag", async () => {
+    const page = await browser.newPage();
+    try {
+        await page.goto(new URL("dialog.html", diagramPage).href);
+        await page.getByRole("button", {name: "Open sequence"}).click();
+        const diagram = page.locator(".content .diagram").first();
+        for (const full of [false, true]) {
+            if (full) await diagram.locator("[data-action=full]").click();
+            const initial = await diagramGeometry(diagram);
+            await diagram.locator("[data-action=fit]").click();
+            assert.deepEqual(await diagramGeometry(diagram), initial);
+            assert.ok(initial.width > 0 && initial.height > 0);
+            await diagram.locator("[data-action=in]").click();
+            const enlarged = await diagramGeometry(diagram);
+            assert.ok(enlarged.width > initial.width);
+            const box = await diagram.locator(".diagram-viewport").boundingBox();
+            const x = box.x + box.width / 2;
+            const y = box.y + box.height / 2;
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x + 45, y + 24);
+            await page.mouse.up();
+            assert.notEqual((await diagramGeometry(diagram)).x, enlarged.x);
+            for (let click = 0; click < 2; click++) {
+                await diagram.locator("[data-action=fit]").click();
+                assert.deepEqual(await diagramGeometry(diagram), initial);
+            }
+        }
+    } finally {
+        await page.close();
+    }
+});

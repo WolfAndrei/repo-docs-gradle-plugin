@@ -61,6 +61,19 @@ internal class DocumentationSitePluginTest {
             |[Linked sequence](../../../examples/sequence.puml)
             """.trimMargin()
         )
+        fixture.file("documentation/lib/how-to/dialog.md").writeText(
+            """
+            |# Diagram in a dialog
+            |
+            |<button commandfor="sequence" command="show-modal">Open sequence</button>
+            |
+            |<dialog id="sequence" style="width: 80vw">
+            |
+            |![Sequence](../diagrams/put.svg)
+            |
+            |</dialog>
+            """.trimMargin()
+        )
         fixture.run("docsBuild")
         val page = Jsoup.parse(fixture.site("documentation/lib/how-to/diagrams.html"))
         val diagrams = page.select(".content img").filter { it.attr("src").startsWith("data:image/svg+xml;base64,") }
