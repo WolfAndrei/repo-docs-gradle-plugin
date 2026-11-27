@@ -60,6 +60,10 @@ test("reset restores the initial size and position after zoom and drag", async (
         await page.goto(new URL("dialog.html", diagramPage).href);
         await page.getByRole("button", {name: "Open sequence"}).click();
         const diagram = page.locator(".content .diagram").first();
+        await page.waitForFunction(() => {
+            const stage = document.querySelector("dialog .diagram-stage");
+            return stage && stage.style.transform && stage.getBoundingClientRect().width > 0;
+        });
         for (const full of [false, true]) {
             if (full) await diagram.locator("[data-action=full]").click();
             const initial = await diagramGeometry(diagram);
@@ -152,6 +156,43 @@ test("interactive contents links bring frame headings into the site viewport", a
             const target = await frame.locator("#" + id).boundingBox();
             const header = await page.locator(".site-header").boundingBox();
             assert.ok(target.y >= header.y + header.height - 1 && target.y + target.height <= page.viewportSize().height, id);
+        }
+    } finally {
+        await page.close();
+    }
+});
+
+test("wide mode uses the window width and restores the previous zoom and position", async () => {
+    const page = await browser.newPage({viewport: {width: 1280, height: 720}});
+    try {
+        await page.goto(diagramPage.href);
+        const diagram = page.locator(".diagram").first();
+        const area = diagram.locator(".diagram-viewport");
+        const wide = diagram.getByRole("button", {name: "По ширине", exact: true});
+        await diagram.locator("[data-action=in]").click();
+        await diagram.press("ArrowRight");
+        const initial = await diagramGeometry(diagram);
+        const original = await area.boundingBox();
+        assert.ok(original.x > 0 && original.width < 1280);
+        for (const exit of ["button", "Escape"]) {
+            await wide.click();
+            const expanded = await area.boundingBox();
+            assert.equal(expanded.x, 0);
+            assert.equal(expanded.width, await page.evaluate(() => document.documentElement.clientWidth));
+            assert.equal(await wide.getAttribute("aria-pressed"), "true");
+            const fitted = await diagramGeometry(diagram);
+            assert.ok(Math.abs(fitted.width - expanded.width + 32) < 1);
+            assert.ok(Math.abs(fitted.height / fitted.width - initial.height / initial.width) < 0.001);
+            const scroll = await page.evaluate(() => scrollY);
+            await page.mouse.move(100, 400);
+            await page.mouse.wheel(0, 160);
+            await page.waitForFunction(previous => scrollY > previous, scroll);
+            if (exit === "button") await wide.click();
+            else await page.keyboard.press("Escape");
+            assert.equal(await wide.getAttribute("aria-pressed"), "false");
+            assert.deepEqual(await diagramGeometry(diagram), initial);
+            assert.deepEqual(await area.boundingBox(), original);
+            assert.ok(await diagram.evaluate(figure => !!figure.closest("main")));
         }
     } finally {
         await page.close();

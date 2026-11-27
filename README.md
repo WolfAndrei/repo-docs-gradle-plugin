@@ -15,7 +15,8 @@ diagrams and lints the Markdown with rumdl.
   valid.
 - **Diagrams from source.** Every `.puml` is drawn to SVG at build time, the ELK layout included; the committed SVG
   is never shown. `docsDiagrams` writes the same SVG next to the source for the Git hosting. Diagrams can be zoomed,
-  panned and opened full screen.
+  panned, expanded to the width of the browser or opened full screen. Press the width button again or Escape to
+  return to the previous view.
 - **API reference inside the documentation.** The Dokka pages of the modules that apply Dokka are shown in the
   site layout, under the library they belong to. Inline code such as `Greeter` or `Greeter.greet` in the Markdown
   pages links to the declaration.

@@ -236,6 +236,14 @@
             "\" aria-label=\"" + label + "\">" + icon(iconName) + "</button>";
     }
 
+    var closeWideDiagram = null;
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && !event.defaultPrevented && closeWideDiagram) {
+            closeWideDiagram(true);
+            event.preventDefault();
+        }
+    });
+
     function DiagramViewer(picture) {
         var holder = picture.parentElement;
         var figure = document.createElement("figure");
@@ -253,6 +261,8 @@
         var viewport = figure.querySelector(".diagram-viewport");
         var stage = figure.querySelector(".diagram-stage");
         var label = figure.querySelector(".diagram-scale");
+        var wideButton = figure.querySelector("[data-action=width]");
+        wideButton.setAttribute("aria-pressed", "false");
         var fullButton = figure.querySelector("[data-action=full]");
         var replaced = holder && holder.tagName === "P" && holder.children.length === 1 &&
             holder.textContent.trim() === "" ? holder : picture;
@@ -338,6 +348,52 @@
             apply();
         }
 
+        var inlineView = null;
+
+        function openWide() {
+            if (closeWideDiagram) closeWideDiagram(false);
+            var slot = document.createComment("diagram");
+            figure.before(slot);
+            var band = document.createElement("div");
+            band.className = "content diagram-theater";
+            var dialog = figure.closest("dialog[open]");
+            inlineView = {
+                slot: slot, band: band, state: Object.assign({}, state), height: viewport.style.height,
+                scrollY: window.scrollY, dialog: dialog, dialogScroll: dialog && dialog.scrollTop
+            };
+            if (dialog) dialog.prepend(band);
+            else document.querySelector(".layout").before(band);
+            band.appendChild(figure);
+            closeWideDiagram = closeWide;
+            wideButton.setAttribute("aria-pressed", "true");
+            fit("width");
+            band.scrollIntoView({block: "start"});
+            wideButton.focus({preventScroll: true});
+        }
+
+        function closeWide(restorePosition) {
+            var saved = inlineView;
+            inlineView = null;
+            closeWideDiagram = null;
+            saved.slot.replaceWith(figure);
+            saved.band.remove();
+            wideButton.setAttribute("aria-pressed", "false");
+            state = saved.state;
+            viewport.style.height = saved.height;
+            if (state.mode === "manual") apply();
+            else fit(state.mode);
+            if (restorePosition) {
+                wideButton.focus({preventScroll: true});
+                if (saved.dialog) saved.dialog.scrollTop = saved.dialogScroll;
+                window.scrollTo(0, saved.scrollY);
+            }
+        }
+
+        function resetView() {
+            if (inlineView && !full) closeWide(true);
+            fit();
+        }
+
         function setFull(value) {
             full = value;
             figure.classList.toggle("diagram-full", full);
@@ -346,7 +402,7 @@
             fullButton.setAttribute("aria-label", full ? t("close", "Close") : t("fullScreen", "Full screen"));
             fullButton.title = full ? t("closeHint", "Close (Esc)") : t("fullScreen", "Full screen");
             viewport.style.height = "";
-            fit();
+            fit(inlineView && !full ? "width" : "fit");
             figure.focus({preventScroll: true});
         }
 
@@ -361,9 +417,11 @@
             } else if (action === "out") {
                 zoomAt(0.8);
             } else if (action === "fit") {
-                fit();
+                resetView();
             } else if (action === "width") {
-                fit("width");
+                if (full) fit("width");
+                else if (inlineView) closeWide(true);
+                else openWide();
             } else if (action === "full") {
                 setFull(!full);
             }
@@ -466,7 +524,7 @@
                     zoomAt(0.8);
                     break;
                 case "0":
-                    fit();
+                    resetView();
                     break;
                 case "f":
                 case "F":
@@ -517,7 +575,7 @@
 
         var image = stage.firstElementChild;
         if (image.tagName === "IMG" && !image.complete) {
-            image.addEventListener("load", function () { fit(); });
+            image.addEventListener("load", function () { fit(inlineView && !full ? "width" : "fit"); });
         } else {
             fit();
         }

@@ -1124,6 +1124,24 @@ mark {
     outline: none;
 }
 
+.content.diagram-theater {
+    width: 100%;
+    padding: 0;
+}
+
+.diagram-theater > .diagram {
+    max-width: none;
+    margin: 0;
+}
+
+dialog:has(> .diagram-theater) {
+    box-sizing: border-box;
+    width: 100% !important;
+    max-width: none;
+    padding-inline: 0;
+    border-inline: 0;
+}
+
 .diagram-toolbar {
     position: absolute;
     top: 8px;
@@ -1154,6 +1172,7 @@ mark {
     cursor: pointer;
 }
 
+.diagram-button[aria-pressed="true"],
 .diagram-button:hover {
     background: var(--fill-2);
 }
