@@ -86,3 +86,27 @@ test("reset restores the initial size and position after zoom and drag", async (
         await page.close();
     }
 });
+
+test("fit to width fills the viewport and reset restores the original view", async () => {
+    const page = await browser.newPage();
+    try {
+        await page.goto(diagramPage.href);
+        const diagram = page.locator(".content .diagram").first();
+        for (const full of [false, true]) {
+            if (full) await diagram.locator("[data-action=full]").click();
+            const initial = await diagramGeometry(diagram);
+            const button = diagram.getByRole("button", {name: "По ширине", exact: true});
+            assert.ok(await button.isVisible(), "fit-to-width button");
+            await button.click();
+            const fitted = await diagramGeometry(diagram);
+            const viewport = await diagram.locator(".diagram-viewport").boundingBox();
+            assert.ok(Math.abs(fitted.x - 16) < 1);
+            assert.ok(Math.abs(fitted.width - (viewport.width - 32)) < 1);
+            assert.ok(Math.abs(fitted.height - fitted.width * initial.height / initial.width) < 1);
+            await diagram.locator("[data-action=fit]").click();
+            assert.deepEqual(await diagramGeometry(diagram), initial);
+        }
+    } finally {
+        await page.close();
+    }
+});

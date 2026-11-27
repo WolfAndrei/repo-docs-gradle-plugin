@@ -207,7 +207,7 @@
         });
     }
 
-    // Diagram viewer: every SVG picture of a page gets a toolbar (zoom out, zoom in, fit, full screen) and can be
+    // Diagram viewer: every SVG picture of a page gets a toolbar (zoom out, zoom in, fit, fit width, full screen) and can be
     // zoomed and panned. The picture is moved by a CSS transform, so it stays vector and is never redrawn. Inline,
     // Ctrl/Cmd + wheel or a trackpad pinch zooms around the pointer and the plain wheel scrolls the page; in the full
     // screen view the plain wheel zooms. Keys on a focused diagram: + and - zoom, 0 fits, F opens the full screen,
@@ -216,6 +216,7 @@
         out: "<path d=\"M4 9h10\"/>",
         "in": "<path d=\"M4 9h10M9 4v10\"/>",
         fit: "<path d=\"M3 7V3h4M11 3h4v4M15 11v4h-4M7 15H3v-4\"/>",
+        width: "<path d=\"M2 4v10M16 4v10M4 9h10M7 6L4 9l3 3M11 6l3 3-3 3\"/>",
         full: "<path d=\"M3 7V3h4M3 3l5 5M11 3h4v4M15 3l-5 5M15 11v4h-4M15 15l-5-5M7 15H3v-4M3 15l5-5\"/>",
         close: "<path d=\"M4 4l10 10M14 4L4 14\"/>"
     };
@@ -246,6 +247,7 @@
             "<span class=\"diagram-scale\" aria-live=\"polite\">100%</span>" +
             button("in", t("zoomIn", "Zoom in"), "in") +
             button("fit", t("fit", "Fit"), "fit") +
+            button("width", t("fitWidth", "Fit to width"), "width") +
             button("full", t("fullScreen", "Full screen"), "full") +
             "</div><div class=\"diagram-viewport\"><div class=\"diagram-stage\"></div></div>";
         var viewport = figure.querySelector(".diagram-viewport");
@@ -260,13 +262,13 @@
             replaced.parentNode.removeChild(replaced);
         }
 
-        var state = {scale: 1, x: 0, y: 0, viewportWidth: 0, width: 0, height: 0, fitted: true};
+        var state = {scale: 1, x: 0, y: 0, viewportWidth: 0, width: 0, height: 0, mode: "fit"};
         var full = false;
 
         function apply() {
             stage.style.transform = "translate(" + state.x + "px, " + state.y + "px) scale(" + state.scale + ")";
             label.textContent = Math.round(state.scale * 100) + "%";
-            figure.classList.toggle("diagram-zoomed", !state.fitted);
+            figure.classList.toggle("diagram-zoomed", state.mode === "manual");
         }
 
         function measure() {
@@ -296,24 +298,23 @@
 
         // Fits the whole diagram: inline at most at its own size and the viewport takes its height; in the full screen
         // view the diagram fills the screen.
-        function fit() {
+        function fit(mode = "fit") {
             var available = viewport.clientWidth - 2 * PADDING;
             if (available <= 0 || (full && viewport.clientHeight <= 2 * PADDING) || !measure()) {
                 return;
             }
             state.viewportWidth = viewport.clientWidth;
-            var scale;
-            if (full) {
-                scale = Math.min(available / state.width, (viewport.clientHeight - 2 * PADDING) / state.height);
-            } else {
-                var maxHeight = Math.max(window.innerHeight * 0.8, 240);
-                scale = Math.min(1, available / state.width, maxHeight / state.height);
-                viewport.style.height = Math.ceil(state.height * scale + 2 * PADDING) + "px";
+            var scale = available / state.width;
+            if (mode !== "width") {
+                var heightLimit = full ? viewport.clientHeight - 2 * PADDING : Math.max(window.innerHeight * 0.8, 240);
+                scale = Math.min(scale, heightLimit / state.height);
+                if (!full) scale = Math.min(1, scale);
             }
+            if (!full) viewport.style.height = Math.ceil(state.height * scale + 2 * PADDING) + "px";
             state.scale = scale;
             state.x = (viewport.clientWidth - state.width * scale) / 2;
-            state.y = (viewport.clientHeight - state.height * scale) / 2;
-            state.fitted = true;
+            state.y = Math.max(PADDING, (viewport.clientHeight - state.height * scale) / 2);
+            state.mode = mode;
             apply();
         }
 
@@ -326,14 +327,14 @@
             state.x = px - (px - state.x) * ratio;
             state.y = py - (py - state.y) * ratio;
             state.scale = scale;
-            state.fitted = false;
+            state.mode = "manual";
             apply();
         }
 
         function pan(dx, dy) {
             state.x += dx;
             state.y += dy;
-            state.fitted = false;
+            state.mode = "manual";
             apply();
         }
 
@@ -361,6 +362,8 @@
                 zoomAt(0.8);
             } else if (action === "fit") {
                 fit();
+            } else if (action === "width") {
+                fit("width");
             } else if (action === "full") {
                 setFull(!full);
             }
@@ -402,7 +405,7 @@
             if (event.pointerType === "mouse" && event.button !== 0) {
                 return;
             }
-            if (event.pointerType === "touch" && !full && state.fitted && pointerList().length === 0) {
+            if (event.pointerType === "touch" && !full && state.mode !== "manual" && pointerList().length === 0) {
                 pointers[event.pointerId] = {x: event.clientX, y: event.clientY, passive: true};
                 return;
             }
@@ -498,14 +501,14 @@
 
         // A dialog or another initially hidden container acquires its width without a window resize.
         new ResizeObserver(function () {
-            if (state.fitted && viewport.clientWidth !== state.viewportWidth) {
-                fit();
+            if (state.mode !== "manual" && viewport.clientWidth !== state.viewportWidth) {
+                fit(state.mode);
             }
         }).observe(viewport);
 
         window.addEventListener("resize", function () {
-            if (state.fitted) {
-                fit();
+            if (state.mode !== "manual") {
+                fit(state.mode);
             }
         });
 
@@ -514,7 +517,7 @@
 
         var image = stage.firstElementChild;
         if (image.tagName === "IMG" && !image.complete) {
-            image.addEventListener("load", fit);
+            image.addEventListener("load", function () { fit(); });
         } else {
             fit();
         }
